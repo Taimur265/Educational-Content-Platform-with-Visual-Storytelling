@@ -1,0 +1,516 @@
+// Prisma Schema for Educational Content Platform
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// User Management
+model User {
+  id                String   @id @default(uuid())
+  email             String   @unique
+  passwordHash      String
+  firstName         String
+  lastName          String
+  role              UserRole @default(TEACHER)
+  organizationId    String?
+  organization      Organization? @relation(fields: [organizationId], references: [id])
+
+  // Subscription
+  subscriptionTier  SubscriptionTier @default(FREE)
+  subscriptionEnd   DateTime?
+
+  // Profile
+  gradeLevel        String[]
+  subjects          String[]
+  profileImageUrl   String?
+
+  // Timestamps
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  lastLoginAt       DateTime?
+
+  // Relations
+  videos            Video[]
+  templates         Template[]
+  assessments       Assessment[]
+  lmsConnections    LMSConnection[]
+  usageRecords      UsageRecord[]
+
+  @@index([email])
+  @@index([organizationId])
+}
+
+enum UserRole {
+  TEACHER
+  ADMIN
+  STUDENT
+  PUBLISHER
+  DISTRICT_ADMIN
+}
+
+enum SubscriptionTier {
+  FREE
+  BASIC
+  PROFESSIONAL
+  INSTITUTION
+  ENTERPRISE
+}
+
+// Organization Management
+model Organization {
+  id                String   @id @default(uuid())
+  name              String
+  type              OrganizationType
+  domain            String?  @unique
+
+  // Settings
+  maxUsers          Int      @default(100)
+  maxVideosPerMonth Int      @default(500)
+  features          Json     @default("{}")
+
+  // Compliance
+  ferpaCompliant    Boolean  @default(true)
+  coppaCompliant    Boolean  @default(true)
+
+  // Timestamps
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  users             User[]
+  licenses          License[]
+
+  @@index([domain])
+}
+
+enum OrganizationType {
+  K12_SCHOOL
+  K12_DISTRICT
+  HIGHER_ED
+  CORPORATE
+  PUBLISHER
+  INDIVIDUAL
+}
+
+// License Management
+model License {
+  id                String   @id @default(uuid())
+  organizationId    String
+  organization      Organization @relation(fields: [organizationId], references: [id])
+
+  type              LicenseType
+  seats             Int
+  startDate         DateTime
+  endDate           DateTime
+
+  // Pricing
+  pricePerSeat      Float
+  totalPrice        Float
+
+  // Status
+  isActive          Boolean  @default(true)
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([organizationId])
+}
+
+enum LicenseType {
+  MONTHLY
+  ANNUAL
+  MULTI_YEAR
+  GRANT_FUNDED
+}
+
+// Video Content
+model Video {
+  id                String   @id @default(uuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id])
+
+  // Content
+  title             String
+  description       String?
+  subject           String
+  gradeLevel        String
+  topic             String
+
+  // Learning Objectives
+  learningObjectives String[]
+
+  // Standards Alignment
+  standards         Standard[]
+
+  // Generation Settings
+  visualStyle       String
+  narrationStyle    String
+  duration          Int      // in seconds
+  difficulty        DifficultyLevel
+
+  // Generated Content
+  videoUrl          String?
+  thumbnailUrl      String?
+  transcriptUrl     String?
+  captionsUrl       String?
+
+  // Metadata
+  scenes            Json     @default("[]")
+  pausePoints       Json     @default("[]")
+  visualScaffolding Json     @default("[]")
+
+  // Status
+  status            VideoStatus @default(DRAFT)
+  processingProgress Int      @default(0)
+  errorMessage      String?
+
+  // Pedagogical Features
+  misconceptions    String[]
+  retrievalPrompts  Json     @default("[]")
+
+  // Analytics
+  viewCount         Int      @default(0)
+  avgWatchTime      Float    @default(0)
+  completionRate    Float    @default(0)
+
+  // Timestamps
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  publishedAt       DateTime?
+
+  // Relations
+  assessments       Assessment[]
+  lmsPublications   LMSPublication[]
+
+  @@index([userId])
+  @@index([subject, gradeLevel])
+  @@index([status])
+}
+
+enum VideoStatus {
+  DRAFT
+  PROCESSING
+  REVIEW
+  PUBLISHED
+  ARCHIVED
+  FAILED
+}
+
+enum DifficultyLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+  MIXED
+}
+
+// Educational Standards
+model Standard {
+  id                String   @id @default(uuid())
+
+  // Standard Info
+  code              String   @unique
+  title             String
+  description       String
+
+  // Classification
+  framework         StandardFramework
+  subject           String
+  gradeLevel        String
+  domain            String?
+  cluster           String?
+
+  // Hierarchy
+  parentId          String?
+  parent            Standard? @relation("StandardHierarchy", fields: [parentId], references: [id])
+  children          Standard[] @relation("StandardHierarchy")
+
+  // Relations
+  videos            Video[]
+  assessments       Assessment[]
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([framework, subject, gradeLevel])
+  @@index([code])
+}
+
+enum StandardFramework {
+  COMMON_CORE
+  NGSS
+  STATE_STANDARD
+  AP
+  IB
+  PROFESSIONAL_CERT
+  CUSTOM
+}
+
+// Templates
+model Template {
+  id                String   @id @default(uuid())
+  userId            String?
+  user              User?    @relation(fields: [userId], references: [id])
+
+  // Template Info
+  name              String
+  description       String
+  category          String
+  subject           String
+  gradeLevel        String
+
+  // Structure
+  structure         Json     // Pedagogical structure
+  visualPresets     Json     // Visual style presets
+  narrationPresets  Json     // Narration style presets
+
+  // Metadata
+  isPublic          Boolean  @default(false)
+  usageCount        Int      @default(0)
+  rating            Float    @default(0)
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([category, subject, gradeLevel])
+  @@index([isPublic])
+}
+
+// Pedagogical Patterns
+model PedagogicalPattern {
+  id                String   @id @default(uuid())
+
+  name              String   @unique
+  description       String
+  category          PatternCategory
+
+  // Pattern Structure
+  stages            Json     // Array of stage definitions
+  transitionGuidance Json    // How to transition between stages
+
+  // Best Practices
+  bestPractices     String[]
+  commonMistakes    String[]
+
+  // Research Basis
+  researchCitations String[]
+
+  // Applicability
+  subjects          String[]
+  gradeLevels       String[]
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([category])
+}
+
+enum PatternCategory {
+  INTRODUCTION
+  CONCEPT_EXPLANATION
+  WORKED_EXAMPLE
+  GUIDED_PRACTICE
+  MISCONCEPTION_CORRECTION
+  REAL_WORLD_APPLICATION
+  ASSESSMENT_PREP
+  REVIEW_SUMMARY
+}
+
+// Assessments
+model Assessment {
+  id                String   @id @default(uuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id])
+  videoId           String?
+  video             Video?   @relation(fields: [videoId], references: [id])
+
+  // Assessment Info
+  title             String
+  type              AssessmentType
+
+  // Questions
+  questions         Json     // Array of question objects
+
+  // Standards
+  standards         Standard[]
+
+  // Settings
+  timeLimit         Int?     // in minutes
+  passingScore      Float    @default(70)
+  shuffleQuestions  Boolean  @default(false)
+  showFeedback      Boolean  @default(true)
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([userId])
+  @@index([videoId])
+}
+
+enum AssessmentType {
+  FORMATIVE
+  SUMMATIVE
+  DIAGNOSTIC
+  PRACTICE
+}
+
+// LMS Integration
+model LMSConnection {
+  id                String   @id @default(uuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id])
+
+  // LMS Info
+  platform          LMSPlatform
+  instanceUrl       String?
+
+  // Authentication
+  accessToken       String
+  refreshToken      String?
+  tokenExpiry       DateTime?
+
+  // Status
+  isActive          Boolean  @default(true)
+  lastSyncAt        DateTime?
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  publications      LMSPublication[]
+
+  @@unique([userId, platform])
+  @@index([userId])
+}
+
+enum LMSPlatform {
+  CANVAS
+  BLACKBOARD
+  GOOGLE_CLASSROOM
+  MOODLE
+  SCHOOLOGY
+  BRIGHTSPACE
+}
+
+model LMSPublication {
+  id                String   @id @default(uuid())
+  videoId           String
+  video             Video    @relation(fields: [videoId], references: [id])
+  connectionId      String
+  connection        LMSConnection @relation(fields: [connectionId], references: [id])
+
+  // Publication Info
+  externalId        String   // ID in the LMS
+  courseId          String?
+  moduleName        String?
+
+  // Status
+  status            PublicationStatus @default(PENDING)
+  publishedAt       DateTime?
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([videoId])
+  @@index([connectionId])
+}
+
+enum PublicationStatus {
+  PENDING
+  PUBLISHED
+  FAILED
+  REMOVED
+}
+
+// Usage Tracking
+model UsageRecord {
+  id                String   @id @default(uuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id])
+
+  // Usage Info
+  action            UsageAction
+  resourceType      String
+  resourceId        String?
+
+  // Metadata
+  metadata          Json     @default("{}")
+
+  // Timestamps
+  createdAt         DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([action])
+}
+
+enum UsageAction {
+  VIDEO_CREATED
+  VIDEO_GENERATED
+  VIDEO_PUBLISHED
+  ASSESSMENT_CREATED
+  TEMPLATE_USED
+  LMS_SYNCED
+  EXPORT_COMPLETED
+}
+
+// Concept Visualizations
+model ConceptVisualization {
+  id                String   @id @default(uuid())
+
+  // Concept Info
+  concept           String
+  subject           String
+
+  // Visualization
+  visualType        String   // diagram, animation, simulation, etc.
+  visualDescription String
+  keyElements       Json     // Key visual elements to include
+
+  // Variations by difficulty
+  beginnerVersion   Json
+  intermediateVersion Json
+  advancedVersion   Json
+
+  // Metadata
+  commonMisconceptions String[]
+  relatedConcepts   String[]
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([concept, subject])
+  @@index([subject])
+}
+
+// Scientific Accuracy Records
+model AccuracyValidation {
+  id                String   @id @default(uuid())
+
+  // Content Reference
+  videoId           String?
+  contentType       String
+  contentSnippet    String
+
+  // Validation Result
+  isAccurate        Boolean
+  confidence        Float
+
+  // Details
+  validationMethod  String
+  sources           String[]
+  corrections       Json?
+
+  // Flags
+  needsReview       Boolean  @default(false)
+  reviewedBy        String?
+  reviewedAt        DateTime?
+
+  createdAt         DateTime @default(now())
+
+  @@index([videoId])
+  @@index([needsReview])
+}
